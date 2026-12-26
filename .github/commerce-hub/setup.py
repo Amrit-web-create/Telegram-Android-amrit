@@ -170,4 +170,24 @@ for gradle in (LIB / "build.gradle", app_gradle):
          "'-DANDROID_PLATFORM=android-23', "
          "'-DCMAKE_C_COMPILER_LAUNCHER=ccache', '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache'")
 
+# 11. Long press menu se Telegram ke shortcuts hatao (New conversation, recent chats)
+tg = MAIN / "java/org/telegram/messenger"
+edit(tg / "MediaDataController.java",
+     "public void buildShortcuts() {",
+     "public void buildShortcuts() {\n        if (Build.VERSION.SDK_INT > 0) return;")
+edit(tg / "NotificationsController.java",
+     "return Build.VERSION.SDK_INT < 29 || !SharedConfig.chatBubbles;",
+     "return true;")
+# pehle se bane shortcuts app khulte hi saaf
+edit(APP / "src/main/java/com/commercehub/app/MainActivity.kt",
+     "Prefs.init(this)",
+     """Prefs.init(this)
+        val shortcuts = androidx.core.content.pm.ShortcutManagerCompat.getShortcuts(
+            this,
+            androidx.core.content.pm.ShortcutManagerCompat.FLAG_MATCH_DYNAMIC or
+                androidx.core.content.pm.ShortcutManagerCompat.FLAG_MATCH_CACHED
+        ).map { it.id }
+        androidx.core.content.pm.ShortcutManagerCompat.removeAllDynamicShortcuts(this)
+        androidx.core.content.pm.ShortcutManagerCompat.removeLongLivedShortcuts(this, shortcuts)""")
+
 print("Commerce Hub setup OK")
