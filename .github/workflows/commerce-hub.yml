@@ -36,22 +36,48 @@ jobs:
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
 
+      - name: Install ccache
+        run: sudo apt-get update && sudo apt-get install -y ccache
+
+      - name: Restore native cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.ccache-ch
+          key: ch-ccache-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ch-ccache-
+
       - name: Apply Commerce Hub changes
         env:
           API_ID: ${{ secrets.TELEGRAM_API_ID }}
           API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
-          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           python3 -m pip install --break-system-packages pillow
           python3 .github/commerce-hub/setup.py
 
-      - name: Check zip password
+      - name: Check secrets
         env:
           ZIP_PASS: ${{ secrets.APK_ZIP_PASSWORD }}
-        run: test -n "$ZIP_PASS" || { echo "APK_ZIP_PASSWORD secret add karo"; exit 1; }
+          TOKEN: ${{ secrets.SUPPORT_TG_TOKEN }}
+        run: |
+          test -n "$ZIP_PASS" || { echo "APK_ZIP_PASSWORD secret add karo"; exit 1; }
+          test -n "$TOKEN" || { echo "SUPPORT_TG_TOKEN secret add karo"; exit 1; }
 
       - name: Build APK
-        run: bash gradlew :TMessagesProj_App:assembleAfatRelease --stacktrace
+        env:
+          SUPPORT_TG_TOKEN: ${{ secrets.SUPPORT_TG_TOKEN }}
+          CCACHE_DIR: /home/runner/.ccache-ch
+          CCACHE_MAXSIZE: 3G
+          CCACHE_COMPILERCHECK: content
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_NOHASHDIR: "true"
+        run: bash gradlew :TMessagesProj_App:assembleAfatRelease --no-build-cache --stacktrace
+
+      - name: Save native cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.ccache-ch
+          key: ch-ccache-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Lock APK with password
         env:

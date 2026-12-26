@@ -1,6 +1,7 @@
 """Commerce Hub: build se pehle Telegram source ko customise karta hai."""
 import os
 import re
+import shutil
 from pathlib import Path
 
 from PIL import Image
@@ -66,21 +67,32 @@ edit(LIB / "build.gradle",
      r"defaultConfig \{\s*minSdk 23",
      'defaultConfig {\n        minSdk 23\n        ndk { abiFilters "arm64-v8a" }', True)
 
-# 5. Launcher: Telegram ki jagah cards wali screen
+# 5. Launcher: Telegram ki jagah Commerce Hub ki MainActivity
 edit(MAIN / "AndroidManifest.xml",
      r'[ \t]*<category android:name="android\.intent\.category\.(?:MULTIWINDOW_)?LAUNCHER" />\n',
      "", True)
 edit(APP / "src/main/AndroidManifest.xml", "</application>",
      f'''    <activity
-            android:name="{PKG}.HubActivity"
+            android:name="{PKG}.MainActivity"
             android:label="@string/AppName"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar"
+            android:theme="@style/Theme.CommerceHub11"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|smallestScreenSize|uiMode"
+            android:windowSoftInputMode="adjustResize"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <provider
+            android:name="{PKG}.HubFileProvider"
+            android:authorities="${{applicationId}}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths_hub" />
+        </provider>
     </application>''')
 
 # 6. Intro screen skip, seedha login
@@ -114,5 +126,48 @@ adaptive = '''<?xml version="1.0" encoding="utf-8"?>
 '''
 for name in ("ic_launcher.xml", "ic_launcher_round.xml"):
     (MAIN / "res/mipmap-anydpi-v26" / name).write_text(adaptive, encoding="utf-8")
+
+# 8. Compose + Commerce Hub ki libraries
+edit(Path("build.gradle"),
+     'classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.10"',
+     'classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.10"\n'
+     '        classpath "org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.2.10"')
+app_gradle = APP / "build.gradle"
+edit(app_gradle, "apply plugin: 'org.telegram.build-app-plugin'",
+     "apply plugin: 'org.telegram.build-app-plugin'\n"
+     "apply plugin: 'org.jetbrains.kotlin.plugin.compose'")
+edit(app_gradle, r"minSdk 23\b", "minSdk 24", True)
+app_gradle.write_text(app_gradle.read_text(encoding="utf-8") + '''
+android {
+    defaultConfig {
+        buildConfigField 'String', 'SUPPORT_TG_TOKEN', '"' + (System.getenv('SUPPORT_TG_TOKEN') ?: '').trim() + '"'
+        buildConfigField 'String', 'SUPPORT_CHAT_ID', '"8871892242"'
+    }
+    buildFeatures { compose = true }
+    packaging { resources.excludes.add('/META-INF/{AL2.0,LGPL2.1}') }
+}
+
+dependencies {
+    implementation 'androidx.core:core-ktx:1.16.0'
+    implementation 'androidx.activity:activity-compose:1.9.3'
+    implementation platform('androidx.compose:compose-bom:2024.10.01')
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.ui:ui-graphics'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.material:material-icons-extended'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+}
+''', encoding="utf-8")
+
+# 9. Book cover images
+shutil.copytree("images", APP / "src/main/assets", dirs_exist_ok=True)
+
+# 10. ccache: agli baar native code dobara compile na ho
+for gradle in (LIB / "build.gradle", app_gradle):
+    edit(gradle, "'-DANDROID_PLATFORM=android-23'",
+         "'-DANDROID_PLATFORM=android-23', "
+         "'-DCMAKE_C_COMPILER_LAUNCHER=ccache', '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache'")
 
 print("Commerce Hub setup OK")
